@@ -3,7 +3,6 @@
 #include "ds/mstring.h"
 #include "ds/tree.h"
 #include <stddef.h>
-#include <stdio.h>
 #include <string.h>
 #include <sys/types.h>
 
@@ -15,24 +14,24 @@
 #define sleep_ms(ms) usleep((ms) * 1000)
 #endif
 
-#define CLS "\033[2J\033[H"
-#define ENDL "\n"
-#define FILE_NAME "data.txt"
+// 1:학생추가 (insert_student)
+// 2:학생삭제 (remove_std)
+// 3:학생수정 (edit_student)
+// 4:학번기반조회 (find_std_by_id)
+// 5:수학,국어,평균 점수 범위 나눠서 조회 (range_search)
 
 typedef struct Student {
   char id[20];
   char name[30];
-  int score;
+  int math;
+  int korean;
+  int average;
 } Student;
-
-Hashmap *map;
-Tree tree;
-Linked_list llist;
 
 int cmpStudent(Student *des, Student *src) { return cmpstr(des->id, src->id); }
 
 // Returns 1 if there's already same student.
-int isStudentAlready(Student *std) {
+int isStudentAlready(Student *std, Hashmap *map) {
   Student *got_std = map->get(map, std->id);
   if (got_std) {
     return cmpstr(got_std->id, std->id);
@@ -42,15 +41,21 @@ int isStudentAlready(Student *std) {
 }
 
 // Returns 0 if normal. 1 if there's already same student.
-int insert_student(char *id, char *name, int score) {
+int insert_student(Hashmap *map, Linked_list *llist, Tree *mathTree,
+                   Tree *koreanTree, Tree *averageTree, char *id, char *name,
+                   int math, int korean) {
   Student *std = (Student *)malloc(sizeof(Student));
   strcpy(std->id, id);
   strcpy(std->name, name);
-  std->score = score;
-  if (!isStudentAlready(std)) {
-    llist.insert(&llist, llist.last, std);
+  std->math = math;
+  std->korean = korean;
+  std->average = (math + korean) / 2;
+  if (!isStudentAlready(std, map)) {
+    llist->insert(llist, llist->last, std);
     map->put(map, std->id, std);
-    tree.insert(&tree, std->score, std);
+    mathTree->insert(mathTree, std->math, std);
+    koreanTree->insert(koreanTree, std->korean, std);
+    averageTree->insert(averageTree, std->average, std);
     return 0;
   } else {
     free(std);
@@ -58,144 +63,35 @@ int insert_student(char *id, char *name, int score) {
   }
 }
 
-void sync_w_ll() {
-  LLNode *node = llist.begin;
+void sync_with_llist(Linked_list *llist, Hashmap *map, Tree *mathTree,
+                     Tree *koreanTree, Tree *averageTree) {
+  LLNode *node = llist->begin;
   while (node != NULL) {
     Student *std = (Student *)node->data;
     if (std) {
       map->put(map, std->id, std);
-      tree.insert(&tree, std->score, std);
+      mathTree->insert(mathTree, std->math, std);
+      koreanTree->insert(koreanTree, std->korean, std);
+      averageTree->insert(averageTree, std->average, std);
+      node = node->next;
     } else {
       LLNode *next = node->next;
-      llist.remove(&llist, node);
+      llist->remove(llist, node);
       node = next;
     }
-    node = node->next;
   }
 }
 
-uint load_from_file() {
-  uint count = 0;
-
-  FILE *fp = fopen(FILE_NAME, "r");
-  if (!fp) {
-    return 0;
-  }
-
-  char id[20];
-  char name[30];
-  int score;
-  while (fscanf(fp, "%19s %29s %d", id, name, &score) == 3) {
-    Student *new_std = (Student *)malloc(sizeof(Student));
-    strcpy(new_std->id, id);
-    strcpy(new_std->name, name);
-    new_std->score = score;
-    llist.insert(&llist, llist.last, new_std);
-    count++;
-  }
-
-  return count;
-}
-
-void save_to_file() {
-  FILE *fp = fopen(FILE_NAME, "w");
-  if (!fp)
-    return;
-
-  LLNode *node = llist.begin;
-  while (node != NULL) {
-    Student *s = (Student *)node->data;
-    fprintf(fp, "%s %s %d\n", s->id, s->name, s->score);
-    node = node->next;
-  }
-  fclose(fp);
-}
-
-void refresh_stdin() {
-  int c = 0;
-  while ((c = getchar()) != '\n' && c != EOF) {
-  }
-}
-
-// exclude null character from size parameter
-char *get_input(size_t size) {
-  char *temp = (char *)malloc((size + 1) * sizeof(char));
-  fgets(temp, size + 1, stdin);
-  int len = strlen(temp);
-  if (len > 0 && temp[len - 1] == '\n') {
-    temp[len - 1] = 0;
-  } else {
-    refresh_stdin();
-  }
-  return temp;
-}
-
-// Returns 1-6 action types. -1 when error
-int get_action() {
-  printf("학생 정보 데이터베이스" ENDL ENDL
-         "1: 학생 정보 추가, 2: 학생 정보 조회, 3: 학생 정보 수정" ENDL
-         "4: 점수 범위 "
-         "기반 검색, 5: 성적순 조회, 6: 학생 정보 삭제, 7: 저장하고 "
-         "나가기" ENDL "명령어를 입력하세요. > ");
-  char *temp = get_input(2);
-  if (temp[1] != 0) {
-    return -1;
-  }
-  if (temp[0] <= '7' && temp[0] >= '1') {
-    return temp[0] - '0';
-  } else {
-    return -1;
-  }
-}
-
-void add_std() {
-  printf("학번을 입력하세요 > ");
-  char *id = get_input(20);
-
-  printf("이름을 입력하세요 > ");
-  char *name = get_input(30);
-
-  printf("점수를 입력하세요 > ");
-  char *score_input = get_input(3);
-  string score_str = init_string(score_input, -1);
-  int score = score_str.stoi(score_str);
-
-  int overlap = insert_student(id, name, score);
-  if (overlap) {
-    printf("이미 존재하는 학생입니다." ENDL
-           "학생 정보 수정을 이용해주세요." ENDL);
-  } else {
-    Student *std = (Student *)map->get(map, id);
-    printf("성공적으로 추가하였습니다! (%s %s: %d점)" ENDL, std->id, std->name,
-           std->score);
-  }
-}
-
-Student *find_std_by_id() {
-  printf("학번을 입력하세요 > ");
-  char *id = get_input(20);
+Student *find_std_by_id(Hashmap *map, char *id) {
   Student *std = map->get(map, id);
   return std;
 }
 
-int remove_std() {
-  Student *std = find_std_by_id();
-  if (std == NULL) {
-    return -1;
-  }
-  LLNode *llnode = llist.begin;
-  while (llnode != NULL) {
-    if (cmpStudent(llnode->data, std)) {
-      llist.remove(&llist, llnode);
-      break;
-    }
-    llnode = llnode->next;
-  }
-  map->remove(map, std->id);
-  TreeNode *treenode = tree.find(&tree, std->score);
+void remove_from_tree(Tree *tree, Student *std, int idx) {
+  TreeNode *treenode = tree->find(tree, idx);
   Linked_list *treeList = treenode->data;
   if (treeList->begin == treeList->last) {
-    tree.remove(&tree, treenode);
+    tree->remove(tree, treenode);
   } else {
     LLNode *treellnode = treeList->begin;
     while (treellnode != NULL) {
@@ -206,83 +102,123 @@ int remove_std() {
       treellnode = treellnode->next;
     }
   }
+}
+
+int remove_std(Hashmap *map, Linked_list *llist, Tree *mathTree,
+               Tree *koreanTree, Tree *averageTree, char *id) {
+  Student *std = find_std_by_id(map, id);
+  if (std == NULL) {
+    return -1;
+  }
+  LLNode *llnode = llist->begin;
+  while (llnode != NULL) {
+    if (cmpStudent(llnode->data, std)) {
+      llist->remove(llist, llnode);
+      break;
+    }
+    llnode = llnode->next;
+  }
+  map->remove(map, std->id);
+  remove_from_tree(mathTree, std, std->math);
+  remove_from_tree(koreanTree, std, std->korean);
+  remove_from_tree(averageTree, std, std->average);
   string str = init_string(std->id, -1);
   int deleted_id = str.stoi(str);
   free(std);
   return deleted_id;
 }
 
-int main() {
-  map = init_hashmap(hashstr, cmpstr);
-  tree = initTree(0);
-  llist = init_linked_list();
+Hashmap *initMap() { return init_hashmap(hashstr, cmpstr); }
 
-  printf(CLS "데이터 로딩중..." ENDL);
-  uint data_count = load_from_file();
-  string load_success_str = init_string("발견된 데이터 없음.", -1);
-  if (data_count > 0) {
-    load_success_str.copy(&load_success_str,
-                          "데이터 로딩 완료! %d개의 데이터 발견!");
-    load_success_str.format(&load_success_str, 1, data_count);
+Tree initTree() { return init_tree(0); }
+
+Linked_list initLList() { return init_linked_list(); }
+
+void freellist(Linked_list *llist) {
+  LLNode *inner_value = llist->begin;
+  while (inner_value != NULL) {
+    LLNode *next = inner_value->next;
+    free(inner_value);
+    inner_value = next;
   }
-  printf("%s", load_success_str.c_str);
-  printf(ENDL "자료구조체 데이터 동기화 중..." ENDL);
-  sync_w_ll();
-  printf("구조체간 동기화 완료!" ENDL);
+}
 
-  sleep_ms(2000);
-
-  printf(CLS ENDL);
+void freeAll(Hashmap *map, Tree *tree, Linked_list *llist) {
+  LLNode *inner_value = llist->begin;
+  while (inner_value != NULL) {
+    LLNode *next = inner_value->next;
+    free(inner_value->data);
+    free(inner_value);
+    inner_value = next;
+  }
+  TreeNode *treenode = tree->root;
   while (1) {
-    int action = get_action();
-    if (action == 7)
-      break;
-
-    // 1: 학생 정보 추가
-    // 2: 학생 정보 조회 (학번기반)
-    // 3: 학생 정보 수정
-    // 4: 점수 범위 기반 검색
-    // 5: 성적순으로 출력
-    // 6: 학생 정보 삭제
-    // 7: 나가기 (위에 구현됨)
-    switch (action) {
-    case -1: {
-      printf("올바르지 않은 입력입니다." ENDL);
+    if (treenode == NULL) {
       break;
     }
-    case 1: {
-      add_std();
-      break;
-    }
-    case 2: {
-      Student *found_std = find_std_by_id();
-      if (found_std != NULL) {
-        printf("학생 조회 성공!" ENDL "학번: %s, 이름: %s, 점수: %d" ENDL,
-               found_std->id, found_std->name, found_std->score);
+    if (treenode->left != NULL) {
+      treenode = treenode->left;
+    } else if (treenode->right != NULL) {
+      treenode = treenode->right;
+    } else {
+      if (treenode->parent != NULL) {
+        TreeNode *parent = treenode->parent;
+        if (treenode->idx < treenode->parent->idx) {
+          treenode->parent->left = NULL;
+        } else {
+          treenode->parent->right = NULL;
+        }
+        freellist(treenode->data);
+        free(treenode->data);
+        free(treenode);
+        treenode = parent;
       } else {
-        printf("존재하지 않는 학생입니다." ENDL);
-      }
-      break;
-    }
-    case 6: {
-      int removed_success = remove_std();
-      if (removed_success != -1) {
-        printf("성공적으로 삭제되었습니다. (삭제된 학번: %d)" ENDL,
-               removed_success);
-      } else {
-        printf("학생 정보 삭제가 실패하였습니다." ENDL);
+        freellist(treenode->data);
+        free(treenode->data);
+        free(treenode);
+        break;
       }
     }
-    }
-
-    printf(ENDL "엔터를 입력하여 계속.");
-    char *wait = get_input(1);
-    free(wait);
-    printf(CLS);
   }
-
-  save_to_file();
   free(map);
+}
 
-  return 0;
+void edit_student(Hashmap *map, Linked_list *llist, Tree *mathTree,
+                  Tree *koreanTree, Tree *averageTree, char *id, char *name,
+                  int math, int korean) {
+  Student *std = (Student *)map->get(map, id);
+  if (std != NULL) {
+    remove_std(map, llist, mathTree, koreanTree, averageTree, id);
+    insert_student(map, llist, mathTree, koreanTree, averageTree, id, name,
+                   math, korean);
+  }
+}
+
+void range_search_recu(Linked_list *llist, TreeNode *node, int min, int max) {
+  if (node == NULL) {
+    return;
+  }
+  TreeNode *left = node->left;
+  TreeNode *right = node->right;
+  int idx = node->idx;
+  if (left != NULL && min <= idx) {
+    range_search_recu(llist, left, min, max);
+  }
+  if (min <= idx && idx <= max) {
+    LLNode *student = node->data->begin;
+    while (student != NULL) {
+      llist->insert(llist, llist->last, student->data);
+      student = student->next;
+    }
+  }
+  if (right != NULL && idx <= max) {
+    range_search_recu(llist, right, min, max);
+  }
+}
+
+Linked_list *range_search(Tree *tree, int min, int max) {
+  Linked_list *llist = (Linked_list *)malloc(sizeof(Linked_list));
+  *llist = initLList();
+  range_search_recu(llist, tree->root, min, max);
+  return llist;
 }
